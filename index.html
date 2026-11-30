@@ -750,7 +750,7 @@ let charMap = {}, keyByCode = {}, centers = {}, FG = {};
 let lessonIdx = Math.max(0, LESSONS.findIndex(l => l.id === save.lesson));
 let introPage = 0, introTimer = null;
 let typing = false;
-let startTime = 0, correct = 0, misses = 0, roundMiss = {}, missedCurrent = false;
+let startTime = 0, correct = 0, misses = 0, roundMiss = {}, missedCurrent = false, ahead = 0;   // ahead: ミスのあと先へ打ち進めた文字数
 let modalOpenAt = 0, timer = null, recent = [];
 
 function buildMaps(){
@@ -1026,14 +1026,19 @@ function expectedChar(){
   return shownCand(u)[buf.length];
 }
 function finalizeUnit(){ U[ui].typed = buf; buf = ''; ui++; }
-// いまの文字の「1つ先」の文字 (状態は変えない)
-function nextExpectedChar(){
-  const exp = expectedChar(); if (exp == null) return null;
-  const s_ui = ui, s_buf = buf, s_typed = U.slice(ui, ui + 3).map(u => u.typed);
-  let nx = null;
-  if (feed(exp)) nx = ui < U.length ? expectedChar() : null;
+// いまの文字の「n文字先」の文字 (状態は変えない)
+function aheadChar(n){
+  const s_ui = ui, s_buf = buf, s_typed = U.slice(ui, ui + 2 * n + 2).map(u => u.typed);
+  let ok = 0;
+  for (; ok < n; ok++){ const exp = ui < U.length ? expectedChar() : null; if (exp == null || !feed(exp)) break; }
+  const ch = ok === n && ui < U.length ? expectedChar() : null;
   ui = s_ui; buf = s_buf; s_typed.forEach((t, i) => { U[s_ui + i].typed = t; });
-  return nx;
+  return ch;
+}
+// ミスのあと、先の文字を順に打ち進めているか (1〜ahead+1 文字先のどれか)。合えば何文字先かを返す
+function aheadMatch(key){
+  for (let n = ahead + 1; n >= 1; n--) if (key === aheadChar(n)) return n;
+  return 0;
 }
 // 1文字を受け取る。正しければ true
 function feed(ch){
@@ -1058,7 +1063,7 @@ function renderTokens(toks){
   TOKS = toks; U = [];
   toks.forEach((tk, ti) => tk.units.forEach(u => { u.tok = ti; u.typed = undefined; u.err = false; U.push(u); }));
   ui = 0; buf = '';
-  startTime = 0; correct = 0; misses = 0; roundMiss = {}; missedCurrent = false; typing = true;
+  startTime = 0; correct = 0; misses = 0; roundMiss = {}; missedCurrent = false; ahead = 0; typing = true;
   clearInterval(timer); timer = null;
   $('live').classList.remove('hidden');
   drawText(); updateLive(); update(); fitText();
@@ -1202,19 +1207,24 @@ function onKey(e){
   if (ui >= U.length) return;
   if (!startTime){ startTime = performance.now(); timer = setInterval(updateLive, 250); }
   const exp = expectedChar(), lc = exp.toLowerCase();
+  let am = 0;
+  const chainNext = ahead > 0 ? aheadChar(ahead + 1) : null;   // 打ち進めの続きの文字
   if (feed(e.key)){
     flashKey(e.code, true);
     const k = e.key.toLowerCase();
     correct++; save.hits[k] = (save.hits[k] || 0) + 1;
-    missedCurrent = false;
+    // 打ち進めの続きがたまたま赤い文字と同じだった: 進めるが、打ち進めは続いているとみなす
+    if (e.key === chainNext) missedCurrent = true; else { missedCurrent = false; ahead = 0; }
     if (ui >= U.length){ drawText(); finish(); return; }
-  } else if (missedCurrent && e.key === nextExpectedChar()){
-    // ミスのあと先の文字を打った: 進まないが、ミスにも数えない
+  } else if ((missedCurrent || ahead > 0) && (am = aheadMatch(e.key))){
+    // ミスのあと先の文字を打ち進めた (2文字目以降も): 進まないが、ミスにも数えない
+    ahead = am;
     setMsg('← 赤い文字がまだです。先の文字はミスに数えません。赤い文字から打ちましょう。', true);
   } else {
     flashKey(e.code, false);
     misses++; save.miss[lc] = (save.miss[lc] || 0) + 1; roundMiss[lc] = (roundMiss[lc] || 0) + 1;
     U[ui].err = true; missedCurrent = true;
+    ahead = e.key === aheadChar(1) ? 1 : 0;   // 赤い文字を飛ばして先を打った場合も、その続きはミスにしない
     const t = $('text'); t.classList.remove('shake'); void t.offsetWidth; t.classList.add('shake');
     const pk = keyByCode[e.code], info = charMap[exp];
     if (save.hint !== 'none' && pk && pk.f && info){
