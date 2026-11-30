@@ -1026,6 +1026,15 @@ function expectedChar(){
   return shownCand(u)[buf.length];
 }
 function finalizeUnit(){ U[ui].typed = buf; buf = ''; ui++; }
+// いまの文字の「1つ先」の文字 (状態は変えない)
+function nextExpectedChar(){
+  const exp = expectedChar(); if (exp == null) return null;
+  const s_ui = ui, s_buf = buf, s_typed = U.slice(ui, ui + 3).map(u => u.typed);
+  let nx = null;
+  if (feed(exp)) nx = ui < U.length ? expectedChar() : null;
+  ui = s_ui; buf = s_buf; s_typed.forEach((t, i) => { U[s_ui + i].typed = t; });
+  return nx;
+}
 // 1文字を受け取る。正しければ true
 function feed(ch){
   const u = U[ui]; if (!u) return false;
@@ -1199,6 +1208,9 @@ function onKey(e){
     correct++; save.hits[k] = (save.hits[k] || 0) + 1;
     missedCurrent = false;
     if (ui >= U.length){ drawText(); finish(); return; }
+  } else if (missedCurrent && e.key === nextExpectedChar()){
+    // ミスのあと先の文字を打った: 進まないが、ミスにも数えない
+    setMsg('← 赤い文字がまだです。先の文字はミスに数えません。赤い文字から打ちましょう。', true);
   } else {
     flashKey(e.code, false);
     misses++; save.miss[lc] = (save.miss[lc] || 0) + 1; roundMiss[lc] = (roundMiss[lc] || 0) + 1;
