@@ -1014,7 +1014,7 @@ function makeTokens(lesson){
 }
 
 // ===== 入力の判定 =====
-// U: 1音ずつ {kana, cands:[打ち方の候補], typed, err, tok}、ui: いまの音、buf: いまの音で打った文字
+// U: 1音ずつ {kana, cands:[打ち方の候補], typed, errAt:[ミスした文字の位置], tok}、ui: いまの音、buf: いまの音で打った文字
 let TOKS = [], U = [], ui = 0, buf = '';
 const isDoneAmbiguous = () => buf !== '' && U[ui] && U[ui].cands.includes(buf);   // 例: 「ん」を n まで打った
 // いま表示する打ち方 (打った文字に合う候補の先頭)
@@ -1061,7 +1061,7 @@ function feed(ch){
 
 function renderTokens(toks){
   TOKS = toks; U = [];
-  toks.forEach((tk, ti) => tk.units.forEach(u => { u.tok = ti; u.typed = undefined; u.err = false; U.push(u); }));
+  toks.forEach((tk, ti) => tk.units.forEach(u => { u.tok = ti; u.typed = undefined; u.errAt = []; U.push(u); }));
   ui = 0; buf = '';
   startTime = 0; correct = 0; misses = 0; roundMiss = {}; missedCurrent = false; ahead = 0; typing = true;
   clearInterval(timer); timer = null;
@@ -1086,7 +1086,7 @@ function drawText(){
       [...str].forEach((c, j) => {
         const s = document.createElement('span');
         let cls = 'ch' + (c === ' ' ? ' sp' : '');
-        if (i < ui || (i === ui && j < buf.length)) cls += ' done' + (u.err ? ' err' : '');
+        if (i < ui || (i === ui && j < buf.length)) cls += ' done' + (u.errAt.includes(j) ? ' err' : '');   // ミスした文字だけ赤 (す=su なら s だけ)
         else if (!curPlaced){ cls += ' cur' + (missedCurrent ? ' err' : ''); curPlaced = true; }
         s.className = cls; s.textContent = c === ' ' ? '␣' : c;
         line.appendChild(s);
@@ -1224,7 +1224,9 @@ function onKey(e){
   } else {
     flashKey(e.code, false);
     misses++; save.miss[lc] = (save.miss[lc] || 0) + 1; roundMiss[lc] = (roundMiss[lc] || 0) + 1;
-    U[ui].err = true; missedCurrent = true;
+    // ミスした文字の位置を記録 (「ん」を n まで打った後なら次の音の1文字目)
+    if (isDoneAmbiguous() && U[ui + 1]) U[ui + 1].errAt.push(0); else U[ui].errAt.push(buf.length);
+    missedCurrent = true;
     ahead = e.key === aheadChar(1) ? 1 : 0;   // 赤い文字を飛ばして先を打った場合も、その続きはミスにしない
     const t = $('text'); t.classList.remove('shake'); void t.offsetWidth; t.classList.add('shake');
     const pk = keyByCode[e.code], info = charMap[exp];
