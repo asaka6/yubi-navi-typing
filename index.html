@@ -1182,7 +1182,7 @@ function flashKey(code, ok){
 }
 function updateLive(){
   const min = startTime ? (performance.now() - startTime) / 60000 : 0;
-  $('lvSpeed').textContent = min > 0.02 ? Math.round(correct / min) : 0;
+  $('lvSpeed').textContent = min > 0.02 ? Math.round((correct - 1) / min) : 0;   // 計測開始後に打った文字数 (1文字目は除く)
   $('lvAcc').textContent = correct + misses ? Math.round(correct / (correct + misses) * 100) : 100;
   $('lvMiss').textContent = misses;
   $('lvBar').style.width = (U.length ? ui / U.length * 100 : 0) + '%';
@@ -1205,7 +1205,6 @@ function onKey(e){
   e.preventDefault();
   if (!save.layout && layout !== 'jis' && (e.code === 'IntlYen' || e.code === 'IntlRo')) setLayout('jis', false);
   if (ui >= U.length) return;
-  if (!startTime){ startTime = performance.now(); timer = setInterval(updateLive, 250); }
   const exp = expectedChar(), lc = exp.toLowerCase();
   let am = 0;
   const chainNext = ahead > 0 ? aheadChar(ahead + 1) : null;   // 打ち進めの続きの文字
@@ -1213,6 +1212,8 @@ function onKey(e){
     flashKey(e.code, true);
     const k = e.key.toLowerCase();
     correct++; save.hits[k] = (save.hits[k] || 0) + 1;
+    // 時間は1文字目を正しく打った瞬間から計る (1文字目までの考える時間・ミスは時間に入れない)
+    if (!startTime){ startTime = performance.now(); timer = setInterval(updateLive, 250); }
     // 打ち進めの続きがたまたま赤い文字と同じだった: 進めるが、打ち進めは続いているとみなす
     if (e.key === chainNext) missedCurrent = true; else { missedCurrent = false; ahead = 0; }
     if (ui >= U.length){ drawText(); finish(); return; }
@@ -1237,8 +1238,8 @@ function onKey(e){
 
 function finish(){
   clearInterval(timer); timer = null; typing = false; updateLive(); update(); persist();
-  const ms = performance.now() - startTime;
-  const speed = Math.round(correct / (ms / 60000));
+  const ms = startTime ? performance.now() - startTime : 0;
+  const speed = ms > 0 ? Math.round((correct - 1) / (ms / 60000)) : 0;
   const acc = Math.round(correct / (correct + misses) * 100);
   $('resSpeed').textContent = speed; $('resAcc').textContent = acc; $('resTime').textContent = Math.round(ms / 1000);
   const weak = Object.entries(roundMiss).sort((a, b) => b[1] - a[1]).slice(0, 3);
